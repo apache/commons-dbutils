@@ -130,36 +130,29 @@ catch(SQLException sqle) {
 </source>
 
 <p>
-  For long running calls you can use the <code>AsyncQueryRunner</code> to execute
-  the calls asynchronously. The <code>AsyncQueryRunner</code> class has the same
-  methods as the <code>QueryRunner</code> calls; however, the methods return a
-  <code>Callable</code>. 
+  For long-running calls, <code>AsyncQueryRunner</code> submits work to an
+  <code>ExecutorService</code> and returns a <code>Future</code>. This example
+  uses a <code>QueryRunner</code> backed by the same <code>DataSource</code> as above.
+  The call to <code>get()</code> waits for the update and returns the number of
+  affected rows. If the update fails in the worker thread, <code>get()</code>
+  throws an <code>ExecutionException</code> with the failure as its cause.
 </p>
 
 <source>
 <![CDATA[
-ExecutorCompletionService<Integer> executor =
-    new ExecutorCompletionService<Integer>( Executors.newCachedThreadPool() );
-AsyncQueryRunner asyncRun = new AsyncQueryRunner( dataSource );
+static int updateHeight(DataSource dataSource)
+        throws SQLException, InterruptedException, ExecutionException {
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+        AsyncQueryRunner asyncRun = new AsyncQueryRunner(executor, new QueryRunner(dataSource));
+        Future<Integer> result = asyncRun.update(
+                "UPDATE Person SET height=? WHERE name=?", 2.05, "John Doe");
 
-try
-{
-    // Create a Callable for the update call
-    Callable<Integer> callable = asyncRun.update( "UPDATE Person SET height=? WHERE name=?",
-                                                  2.05, "John Doe" );
-    // Submit the Callable to the executor
-    executor.submit( callable );
-} catch(SQLException sqle) {
-    // Handle it
-}
-
-// Sometime later (or in another thread)
-try
-{
-   // Get the result of the update
-   Integer updates = executor.take().get();
-} catch(InterruptedException ie) {
-    // Handle it
+        // Other work can be done here before waiting for the update.
+        return result.get();
+    } finally {
+        executor.shutdown();
+    }
 }
 ]]>
 </source>
